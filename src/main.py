@@ -65,6 +65,11 @@ def get_model():
     return load_model()
 
 
+def format_input(name, value):
+    """Format a slider value for display: dollars for income, percentages for shares."""
+    return f"${value:,.0f}" if name == "hh_income" else f"{value:.1%}"
+
+
 def predict_rent(features):
     """Predict median weekly rent with the service if API_URL is set, otherwise the local model."""
     if API_URL:
@@ -232,4 +237,20 @@ with scenario_tab:
                 st.caption(
                     "Predictions show what suburbs with this profile tend to rent for, not a forecast. "
                     f"The model's typical error is about \\${model_info['cv_mae']:.0f}/week."
+                )
+
+                # Side-by-side comparison of the inputs, predicted rent and rent-to-income
+                rows = {
+                    label: [format_input(name, start[name]), format_input(name, scenario[name])]
+                    for name, label in SLIDERS.items()
+                }
+                rows["Predicted weekly rent"] = [f"${current_rent:,}", f"${scenario_rent:,}"]
+                rows["Rent-to-income"] = [
+                    f"{current_rent / start['hh_income']:.0%}",
+                    f"{scenario_rent / scenario['hh_income']:.0%}",
+                ]
+                st.table(pd.DataFrame.from_dict(rows, orient="index", columns=["Suburb as it is", "Scenario"]))
+                st.caption(
+                    "Rent-to-income is predicted rent divided by median household income. "
+                    "Spending more than 30% of income on rent is a common sign of rental stress."
                 )
