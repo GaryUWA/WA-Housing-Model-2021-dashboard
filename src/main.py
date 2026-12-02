@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import plotly.express as px
 import pydeck as pdk
 import streamlit as st
 
@@ -127,6 +128,44 @@ with map_tab:
 with profile_tab:
     if suburb is None:
         st.info("Choose a suburb in the sidebar to see its profile.")
+    else:
+        st.subheader(suburb_name)
+        rent_col, income_col, ratio_col, renters_col = st.columns(4)
+        rent_col.metric("Median weekly rent", f"${suburb['median_rent']:,.0f}")
+        income_col.metric("Median weekly household income", f"${suburb['hh_income']:,.0f}")
+        ratio_col.metric("Rent-to-income", suburb["ratio_label"])
+        renters_col.metric("Renting households", f"{suburb['renting_households']:,.0f}")
+
+        # Where the suburb's rent sits among all 611 suburbs, in $25 bins
+        fig = px.histogram(suburbs, x="median_rent", color_discrete_sequence=["#84b9f3"])
+        fig.update_traces(
+            xbins={"start": 0, "end": 825, "size": 25},
+            hovertemplate="Median rent: $%{x}/week<br>Suburbs: %{y}<extra></extra>",
+        )
+        fig.add_vline(
+            x=suburb["median_rent"], line_width=2, line_color="#0e3d7e",
+            annotation_text=suburb_name, annotation_position="top right",
+        )
+        fig.update_layout(
+            xaxis_title="Median weekly rent ($)", yaxis_title="Number of suburbs",
+            bargap=0.05, height=350, margin={"t": 30, "b": 0, "l": 0, "r": 0},
+        )
+        st.plotly_chart(fig, width="stretch")
+
+        # Compare with the other suburbs, counting from whichever end the suburb is closer to
+        n_lower = (suburbs["median_rent"] < suburb["median_rent"]).sum()
+        n_higher = (suburbs["median_rent"] > suburb["median_rent"]).sum()
+        if n_lower >= n_higher:
+            st.caption(f"{suburb_name}'s median rent is higher than in {n_lower} of the other 610 suburbs.")
+        else:
+            st.caption(f"{suburb_name}'s median rent is lower than in {n_higher} of the other 610 suburbs.")
+
+        # Very low rents are usually not market rents
+        if suburb["median_rent"] < 150:
+            st.caption(
+                "Rents under \\$150 a week are mostly social housing or employer-subsidised "
+                "housing (remote communities and company towns), so they may not reflect the market."
+            )
 
 with scenario_tab:
     if suburb is None:
