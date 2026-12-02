@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pydeck as pdk
 import streamlit as st
 
 from download_model import download_model
@@ -10,7 +11,22 @@ from predict import API_URL, load_model
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "suburbs_2021.geojson"
 ALL_WA = "Show all WA"
 
+# Map colours for median rent: upper limit of each band ($/week), colour and legend label
+RENT_BANDS = [
+    (250, "#84b9f3", "Under $250"),
+    (300, "#519ced", "$250–$299"),
+    (350, "#2370cd", "$300–$349"),
+    (400, "#1757ac", "$350–$399"),
+    (float("inf"), "#0e3d7e", "$400 and over"),
+]
+
 st.set_page_config(page_title="WA Housing Model 2021", layout="wide")
+
+
+def rent_colour(rent):
+    """Return the map colour for a median rent as [red, green, blue]."""
+    hex_colour = next(colour for upper, colour, _ in RENT_BANDS if rent < upper)
+    return [int(hex_colour[i:i + 2], 16) for i in (1, 3, 5)]
 
 
 @st.cache_data
@@ -18,6 +34,15 @@ def load_data():
     """Load the suburb boundaries and a table of their values."""
     with open(DATA_PATH, encoding="utf-8") as f:
         geojson = json.load(f)
+
+    # Add the map colour and formatted tooltip values to each suburb
+    for feature in geojson["features"]:
+        props = feature["properties"]
+        props["fill_colour"] = rent_colour(props["median_rent"])
+        props["rent_label"] = f"${props['median_rent']:,.0f}"
+        props["income_label"] = f"${props['hh_income']:,.0f}"
+        props["ratio_label"] = f"{props['median_rent'] / props['hh_income']:.0%}"
+
     suburbs = pd.DataFrame([feature["properties"] for feature in geojson["features"]])
     return geojson, suburbs
 
@@ -50,6 +75,54 @@ suburb = None if suburb_name == ALL_WA else suburbs[suburbs["suburb_name"] == su
 st.title("WA Housing Model 2021")
 st.write("Median weekly rent across WA suburbs, and what suburbs like a chosen one tend to rent for.")
 map_tab, profile_tab, scenario_tab = st.tabs(["Map", "Suburb profile", "Scenario"])
+
+with map_tab:
+    # All suburbs, coloured by median rent
+    layers = [
+        pdk.Layer(
+            "GeoJsonLayer",
+            geojson,
+            filled=True,
+            get_fill_color="properties.fill_colour",
+            opacity=0.8,
+            stroked=True,
+            get_line_color=[255, 255, 255],
+            line_width_min_pixels=0.5,
+            pickable=True,
+        )
+    ]
+
+    # Show all of WA, or zoom to the chosen suburb and outline it
+    if suburb is None:
+        view = pdk.ViewState(latitude=-25.0, longitude=122.0, zoom=3.9)
+    else:
+        view = pdk.ViewState(latitude=suburb["lat"], longitude=suburb["lon"], zoom=11)
+        chosen = [
+            feature for feature in geojson["features"]
+            if feature["properties"]["suburb_name"] == suburb_name
+        ]
+        layers.append(
+            pdk.Layer(
+                "GeoJsonLayer",
+                {"type": "FeatureCollection", "features": chosen},
+                filled=False,
+                get_line_color=[20, 20, 20],
+                line_width_min_pixels=3,
+            )
+        )
+
+    tooltip = {
+        "html": "<b>{suburb_name}</b><br/>Median rent: {rent_label}/week<br/>"
+        "Household income: {income_label}/week<br/>Rent-to-income: {ratio_label}"
+    }
+    st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=view, map_style="light", tooltip=tooltip))
+
+    # Legend for the rent colours (dollar signs escaped so Markdown doesn't read them as maths)
+    legend = "&nbsp;&nbsp; ".join(
+        f'<span style="color:{colour}">■</span> {label}' for _, colour, label in RENT_BANDS
+    )
+    st.markdown(f"**Median weekly rent:** {legend}".replace("$", "\\$"), unsafe_allow_html=True)
+    st.caption("Suburbs with fewer than 20 renting households aren't shown.")
 
 with profile_tab:
     if suburb is None:
