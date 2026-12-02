@@ -1,19 +1,22 @@
 # UI Framework
-streamlit==1.42.0
+streamlit==1.67.0
 
 # API Communication
-requests==2.32.3
-python-dotenv==1.0.1
+requests==2.34.2
 
 # Data Processing & Visualisation
-pandas==2.2.2
+pandas==3.0.0
 numpy==2.4.2
-plotly==6.0.0
-pydeck==0.9.1
-geopandas==1.0.1
-pyogrio==0.10.0
+plotly==7.2.0
+pydeck==0.9.3
+
+# Geospatial (used by scripts/prepare_data.py)
+geopandas==1.1.2
 shapely==2.1.2
 
 # Machine Learning & Inference
 scikit-learn==1.8.0
 joblib==1.5.3
+
+# Testing
+pytest==9.2.0

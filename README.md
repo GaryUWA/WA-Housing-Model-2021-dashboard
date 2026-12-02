@@ -1,72 +1,113 @@
 # WA-Housing-Model-2021-dashboard
 
 ## Project Overview
-This repository contains the **Interactive Visualisation Layer** for the WA Housing Model Project. It provides a [Streamlit](https://streamlit.io) dashboard that allows users to simulate housing stress scenarios across Western Australia using an interactive map, dynamic demographic sliders, and real-time model inference.
+A Streamlit dashboard for exploring median weekly rent across Western Australian suburbs and testing what suburbs with a similar profile tend to rent for.
 
-This project demonstrates a modular machine learning architecture:
-1. **`WA-Housing-Model-2021-analysis`**: Data ETL, Geospatial Wrangling, and Model Training.
-2. **`WA-Housing-Model-2021-service`**: Dockerised Flask API for production-grade inference.
-3. **`WA-Housing-Model-2021-dashboard` (Current Repo)**: Streamlit dashboard for visualisation and scenario simulation.
+This is the third part of a three-repository portfolio project:
+1. **`WA-Housing-Model-2021-analysis`:** data preparation, analysis and model training.
+2. **`WA-Housing-Model-2021-service`:** a Flask API, run with Gunicorn in Docker, that serves the trained model.
+3. **`WA-Housing-Model-2021-dashboard` (this repo):** a Streamlit dashboard for exploring rents and testing scenarios.
+
+**How the repos fit together:**
+* **Live dashboard:** the version on Streamlit Cloud uses its own copy of the model, so it needs nothing else installed.
+* **Run locally with the service:** run the service in Docker and point the dashboard at it, and the dashboard gets its predictions from the API. This shows the full setup working end to end.
+
+*The data comes from the 2021 ABS Census and describes rents at that time, not current market conditions.*
 
 ## Live Demo
-The dashboard is deployed and accessible via **Streamlit Community Cloud**. This provides a hosted alternative to manual reproduction, allowing for immediate exploration of the model's capabilities:
-**[View Live Dashboard](https://wa-housing-model-2021-dashboard-hnn3poaha5r7uhhgucuzjs.streamlit.app/)**
+**[View the live dashboard](https://wa-housing-model-2021-dashboard-hnn3poaha5r7uhhgucuzjs.streamlit.app/)** on Streamlit Community Cloud.
 
-## App Structure & Features
-The application is organised into three functional tabs and a central control sidebar:
-
-* **Geospatial View (Tab 1):** A high-performance Mapbox-powered deck.gl map rendering WA Statistical Areas (SAL). It provides a choropleth visualisation of the Predicted Housing Stress Index across the state.
-* **Area Metrics (Tab 2):** Detailed demographic breakdown and employment charts for specific locations. *Note: Requires selecting an area from the sidebar.*
-* **Scenario Results (Tab 3):** Comparative analysis between baseline census data and the simulated scenario results. *Note: Requires a calculated scenario.*
-* **Scenario Simulator (Sidebar):** Users can adjust key census variables (such as income, rent, and unemployment) to define a custom housing scenario. *Note: This requires selecting an area first to populate baseline data.* A dedicated **"Calculate Prediction"** button triggers the inference engine.
-* **Inference Engine:** Features built-in API reconnectivity. The app prioritises the Dockerised Flask service but seamlessly falls back to local `.joblib` inference if the API is unreachable.
+## App Structure
+* **Sidebar:** choose a suburb (or show all of WA) and see where predictions come from.
+* **Map:** the 611 modelled suburbs coloured by median weekly rent, with hover details (rent, household income and rent-to-income). Choosing a suburb zooms to it.
+* **Suburb profile:** the suburb's median rent, household income, rent-to-income and renting households, and where its rent sits among all 611 suburbs.
+* **Scenario:** change five of the suburb's features (household income, flats, semi-detached dwellings, social housing and public transport use) and compare the predicted rent with the suburb as it is. The other 11 features stay at the suburb's values, and the sliders stay within the range the model was trained on.
 
 ## Tech Stack
-* **UI Framework:** [Streamlit](https://streamlit.io) (Python-native web apps)
-* **Visualisation:** [Pydeck](https://deckgl.readthedocs.io/) (High-scale spatial rendering) & [Plotly](https://plotly.com/python/) (Interactive charting)
-* **Spatial Data:** [Geopandas](https://geopandas.org/) (Geospatial engine)
-* **ML Inference:** [Scikit-Learn](https://scikit-learn.org) & [Joblib](https://joblib.readthedocs.io)
+* **App:** [Streamlit](https://streamlit.io)
+* **Map:** [Pydeck](https://deckgl.readthedocs.io) (deck.gl) with a CARTO basemap
+* **Charts:** [Plotly](https://plotly.com/python/)
+* **Model:** [scikit-learn](https://scikit-learn.org) Random Forest, loaded with [joblib](https://joblib.readthedocs.io)
+* **Map data preparation:** [GeoPandas](https://geopandas.org)
+* **Testing:** [pytest](https://pytest.org)
 
-## Getting started (reproducibility)
+## Data and Model
+* **Map data:** `data/suburbs_2021.geojson` holds the 611 suburbs with at least 20 renting households, their boundaries (simplified to about 100 m) and the 16 model features. `scripts/prepare_data.py` builds it from the analysis repo's `wa_rent_suburbs_2021.gpkg`.
+* **Model:** the Random Forest from the analysis repo's Release [`model-v2`](https://github.com/GaryUWA/WA-Housing-Model-2021-analysis/releases/tag/model-v2). It isn't stored in this repo: `src/download_model.py` downloads it into `models/` the first time the app starts.
+* **Accuracy:** under spatial cross-validation the model's predictions are off by about \$35/week on average (R² 0.77). Results show what suburbs with a given profile tend to rent for, not a forecast.
 
-To get started, first clone the repository:
-```bash
-git clone https://github.com/GaryUWA/WA-Housing-Model-2021-dashboard.git
-cd WA-Housing-Model-2021-dashboard
-```
+**Where predictions come from:**
+* **`API_URL` not set:** the dashboard uses its own copy of the model. The live dashboard works this way.
+* **`API_URL` set:** the dashboard sends each prediction to the service at that address. If the service can't be reached, it shows an error rather than switching to its own model.
 
-### Option 1: Running in Microservice Mode (Recommended)
-This mode connects the dashboard to the [WA-Housing-Model-2021-service](https://github.com/GaryUWA/WA-Housing-Model-2021-service.git) API.
+The sidebar always shows which one is in use.
 
-1.  **Setup Environment:**
+## Getting Started (Reproducibility)
+Requires Python 3.12 (3.11+ supported).
+
+1.  **Clone the repository:**
+    ```bash
+    git clone https://github.com/GaryUWA/WA-Housing-Model-2021-dashboard.git
+    cd WA-Housing-Model-2021-dashboard
+    ```
+
+2.  **Create and activate a virtual environment:**
     ```bash
     python -m venv .venv
     source .venv/scripts/activate # Windows
     # source .venv/bin/activate # macOS/Linux
+    ```
+
+3.  **Install dependencies:**
+    ```bash
     pip install -r requirements.txt
     ```
 
-2.  **Configure Connection:** 
+### Option 1: Dashboard on its own
+```bash
+streamlit run src/main.py
+```
+The app downloads the model on first start and uses it for predictions.
+
+### Option 2: Dashboard with the service
+1.  **Start the service** in Docker, following the [service README](https://github.com/GaryUWA/WA-Housing-Model-2021-service#getting-started-reproducibility). Check that `http://localhost:5000/health` responds.
+
+2.  **Run the dashboard with `API_URL` set** (Git Bash, macOS or Linux):
     ```bash
-    cp .env.example .env
-    # Edit .env to ensure API_URL matches your local service address
+    API_URL=http://localhost:5000 streamlit run src/main.py
     ```
+    In PowerShell, run `$env:API_URL = "http://localhost:5000"` first, then `streamlit run src/main.py`.
 
-3.  **Start the Backend Service:** Ensure the Flask service from **Repo 2** is running via **Docker**.
+### Running the tests
+With the virtual environment active and the model downloaded (start the app once, or run `python src/download_model.py`):
+```bash
+python -m pytest
+```
 
-4.  **Run the Dashboard:**
-    ```bash
-    streamlit run src/main.py
-    ```
+### Rebuilding the map data
+Only needed if the analysis repo's model dataset changes. Run notebook 01 in the analysis repo, then:
+```bash
+python scripts/prepare_data.py "<path to>/WA-Housing-Model-2021-analysis/data/processed/wa_rent_suburbs_2021.gpkg"
+```
 
-### Option 2: Running in Standalone Mode
-If the Flask service is not active, the dashboard will automatically detect the connection failure and switch to **Local Inference Mode**. It will load the trained model directly from the `models/` directory using `joblib`. Follow **Option 1** but skip **Step 3**.
+## Limitations
+* **Suburb-level medians:** results describe suburbs, not individual properties or households.
+* **2021 snapshot:** rents and suburb profiles have changed since the Census.
+* **Associations, not causes:** the scenario shows what similar suburbs tend to rent for, not what would happen if a suburb changed.
+* **Non-market rents:** suburbs with rents under \$150/week are mostly remote communities with social housing and mining towns with employer-subsidised housing.
+* **Rent-to-income is a guide only:** median rent covers renting households, while median income covers all households.
+
+## Version History
+* **v2 (2026):** rebuilt around the suburb rent model, with a rent map, suburb profiles, a scenario simulator, an explicit choice between the service and the dashboard's own model, and tests.
+* **v1 (2026):** housing stress index dashboard, preserved under the tag [`v1-stress-index`](https://github.com/GaryUWA/WA-Housing-Model-2021-dashboard/tree/v1-stress-index).
 
 ## Disclaimer
-This project is for **educational and portfolio purposes only**. The predictions are based on independent machine learning models trained on 2021 ABS Census data and should not be used for real-world financial or policy decisions. Development was AI-assisted by Gemini for framework scaffolding, rapid development, and debugging; no sensitive information from the ABS datasets were shared with the AI during this process.
+This project is for **educational and portfolio purposes only**. It uses official data from the [Australian Bureau of Statistics (ABS)](https://www.abs.gov.au/), but the predictions are independent and should not be used for real-estate investment, financial advice or policy decisions.
 
-## Attribute & License
-This project is under the [MIT License](./LICENSE)
+## Attribution & Licence
+* **Code:** licensed under the [MIT License](./LICENSE).
+* **Data:** Census data and boundaries © Australian Bureau of Statistics, used under the [Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+* **Basemap:** © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors © [CARTO](https://carto.com/attributions).
 
 ## Author
 * **Zain Zabidi** - Data Science Graduate (UWA)
