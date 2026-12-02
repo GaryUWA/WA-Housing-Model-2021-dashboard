@@ -4,10 +4,11 @@ from pathlib import Path
 import pandas as pd
 import plotly.express as px
 import pydeck as pdk
+import requests
 import streamlit as st
 
 from download_model import download_model
-from predict import API_URL, load_model
+from predict import API_URL, load_model, predict_local, predict_service, prepare_input
 
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "suburbs_2021.geojson"
 ALL_WA = "Show all WA"
@@ -20,6 +21,15 @@ RENT_BANDS = [
     (400, "#1757ac", "$350–$399"),
     (float("inf"), "#0e3d7e", "$400 and over"),
 ]
+
+# Scenario sliders: feature name and label (the other 11 features stay at the suburb's values)
+SLIDERS = {
+    "hh_income": "Median weekly household income ($)",
+    "pct_flat": "Flats and apartments (% of dwellings)",
+    "pct_semi": "Semi-detached and townhouses (% of dwellings)",
+    "pct_social_rent": "Social housing (% of rentals)",
+    "pct_public_transport": "Commuters using public transport (%)",
+}
 
 st.set_page_config(page_title="WA Housing Model 2021", layout="wide")
 
@@ -53,6 +63,13 @@ def get_model():
     """Download the model if needed, then load it once for all users."""
     download_model()
     return load_model()
+
+
+def predict_rent(features):
+    """Predict median weekly rent with the service if API_URL is set, otherwise the local model."""
+    if API_URL:
+        return predict_service(features, model_info, API_URL)
+    return predict_local(features, model, model_info)
 
 
 geojson, suburbs = load_data()
@@ -170,3 +187,49 @@ with profile_tab:
 with scenario_tab:
     if suburb is None:
         st.info("Choose a suburb in the sidebar to try a scenario.")
+    else:
+        st.subheader(f"Scenario for {suburb_name}")
+        st.write(
+            "Change five of the suburb's features to see what suburbs like it tend to rent for. "
+            "The other 11 features stay at the suburb's values."
+        )
+
+        # Sliders start at the suburb's values and stay within the range the model was trained on
+        ranges = model_info["feature_ranges"]
+        start = prepare_input(suburb, model_info)
+        scenario = dict(start)
+        with st.form("scenario"):
+            for name, label in SLIDERS.items():
+                low, high = ranges[name]["min"], ranges[name]["max"]
+                if name == "hh_income":
+                    # Widen the ends to whole $10s so dragging gives round amounts; inputs are clipped later
+                    low_10 = int(low) - int(low) % 10
+                    high_10 = int(high) - int(high) % 10 + 10
+                    scenario[name] = st.slider(label, low_10, high_10, round(start[name]), step=10)
+                else:
+                    # Shares are stored as 0-1 but shown as percentages
+                    percent = st.slider(
+                        label, low * 100, high * 100, start[name] * 100, step=0.5, format="%.1f%%"
+                    )
+                    scenario[name] = percent / 100
+            submitted = st.form_submit_button("Predict rent", type="primary")
+
+        if submitted:
+            try:
+                current_rent = predict_rent(start)
+                scenario_rent = predict_rent(scenario)
+            except requests.RequestException:
+                st.error(f"Couldn't get a prediction from the service at {API_URL}. Check that it's running.")
+            else:
+                change = scenario_rent - current_rent
+                actual_col, current_col, scenario_col = st.columns(3)
+                actual_col.metric("Actual median rent", f"${suburb['median_rent']:,.0f}")
+                current_col.metric("Predicted rent, suburb as it is", f"${current_rent:,}")
+                scenario_col.metric(
+                    "Predicted rent, scenario", f"${scenario_rent:,}",
+                    delta=f"{'+' if change >= 0 else '-'}${abs(change):,}/week", delta_color="off",
+                )
+                st.caption(
+                    "Predictions show what suburbs with this profile tend to rent for, not a forecast. "
+                    f"The model's typical error is about \\${model_info['cv_mae']:.0f}/week."
+                )
