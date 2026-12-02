@@ -3,6 +3,9 @@
 __pycache__/
 *.py[cod]
 
+# Model files (downloaded from the analysis repo's Release)
+models/
+
 # OS-specific files
 .DS_Store
 Thumbs.db
