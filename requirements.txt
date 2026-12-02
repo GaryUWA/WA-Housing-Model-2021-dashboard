@@ -17,3 +17,6 @@ shapely==2.1.2
 # Machine Learning & Inference
 scikit-learn==1.8.0
 joblib==1.5.3
+
+# Testing
+pytest==9.2.0
